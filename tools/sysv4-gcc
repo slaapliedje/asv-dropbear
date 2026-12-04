@@ -1,0 +1,31 @@
+#!/bin/bash
+# sysv4-gcc - a compile-and-link front end over Manx's sysv4-cc and sysv4-ld,
+# so autoconf and Dropbear.s Makefile can use one $CC: -c/-E/-S go to sysv4-cc,
+# anything else compiles its .c arguments and links with sysv4-ld.
+#   MANX          the unix-browser tree (default ~/dev/unix-browser)
+#   AMIX_SYSROOT  AMIX's headers and libraries
+set -e
+: "${MANX:=$HOME/dev/manx}"
+: "${AMIX_SYSROOT:=$HOME/dev/asv/amix/sysroot}"
+export AMIX_SYSROOT
+cc="$MANX/toolchain/sysv4-cc" ld="$MANX/toolchain/sysv4-ld"
+for a in "$@"; do case "$a" in -c|-E|-S|-M|-MM) exec "$cc" "$@";; esac; done
+# a link: compile sources first
+cflags=() objs=() out=a.out prev=
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/sysv4gcc.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
+for a in "$@"; do
+	if [ "$prev" = -o ]; then out="$a"; prev=; continue; fi
+	case "$a" in
+	-o) prev=-o;;
+	*.c) o="$tmp/$(basename "${a%.c}").o"; "$cc" "${cflags[@]}" -c "$a" -o "$o"; objs+=("$o");;
+	-lnsl) ;;		# (its netconfig readers come from Manx's sysv_rt.o)
+	*.o|*.a|-l*) objs+=("$a");;
+	-I*|-D*|-U*|-O*|-g|-f*|-m*|-W*|-std=*|-include) cflags+=("$a");;
+	-pipe) ;;
+	*) cflags+=("$a");;
+	esac
+done
+# Manx's SVR4 runtime: GCC's __main, gethostname, libsocket's netconfig
+rt="$MANX/build/sysv4/os/sysv4/sysv_rt.o"
+case " ${objs[*]} " in *sysv_rt.o*) ;; *) objs+=("$rt");; esac
+exec "$ld" -o "$out" "${objs[@]}" -lsocket

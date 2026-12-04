@@ -1,0 +1,179 @@
+diff --git a/Makefile.in b/Makefile.in
+index 8f178ee..4149fc4 100644
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -232,7 +232,7 @@ dropbearkey dropbearconvert: $(HEADERS) $(LIBTOM_DEPS) Makefile
+ 
+ # scp doesn't use the libs so is special.
+ scp: $(SCPOBJS)  $(HEADERS) Makefile
+-	$(CC) $(LDFLAGS) -o $@$(EXEEXT) $(SCPOBJS)
++	$(CC) $(LDFLAGS) -o $@$(EXEEXT) $(SCPOBJS) $(LIBS)
+ 
+ 
+ # multi-binary compilation.
+diff --git a/src/curve25519.c b/src/curve25519.c
+index df9ca6b..0309703 100644
+--- a/src/curve25519.c
++++ b/src/curve25519.c
+@@ -167,6 +167,21 @@ sv Z(gf o,const gf a,const gf b)
+   FOR(i,16) o[i]=a[i]-b[i];
+ }
+ 
++#if ASV_C68K
++/* crypt68k's 68030 field arithmetic (asv/c68k_glue.c) */
++void c68k_gf_mul(i64 *o, const i64 *a, const i64 *b);
++void c68k_gf_sqr(i64 *o, const i64 *a);
++void c68k_x25519(u8 *out, const u8 *scalar, const u8 *u);
++sv M(gf o,const gf a,const gf b)
++{
++  c68k_gf_mul(o,a,b);
++}
++
++sv S(gf o,const gf a)
++{
++  c68k_gf_sqr(o,a);
++}
++#else
+ sv M(gf o,const gf a,const gf b)
+ {
+   i64 i,j,t[31];
+@@ -182,6 +197,7 @@ sv S(gf o,const gf a)
+ {
+   M(o,a,a);
+ }
++#endif /* ASV_C68K */
+ 
+ sv inv25519(gf o,const gf i)
+ {
+@@ -215,6 +231,14 @@ void dropbear_curve25519_scalarmult(u8 *q,const u8 *n,const u8 *p)
+   u8 z[32];
+   i64 x[80],r,i;
+   gf a,b,c,d,e,f;
++#if ASV_C68K
++  /* crypt68k's X25519: RFC 7748 like TweetNaCl's (clamps the scalar,
++   * ignores u's top bit), with no branch or address on the secret */
++  if (1) {
++    c68k_x25519(q,n,p);
++    return;
++  }
++#endif
+   FOR(i,31) z[i]=n[i];
+   z[31]=(n[31]&127)|64;
+   z[0]&=248;
+diff --git a/src/scp.c b/src/scp.c
+index d550566..43b052e 100644
+--- a/src/scp.c
++++ b/src/scp.c
+@@ -315,7 +315,7 @@ main(int argc, char **argv)
+ #endif
+ {
+ 	int ch, fflag, tflag, status;
+-	double speed;
++	long speed;	/* (Kbit/s, whole: no floating point on AMIX) */
+ 	char *targ, *endp;
+ 	extern char *optarg;
+ 	extern int optind;
+@@ -351,7 +351,7 @@ main(int argc, char **argv)
+ 			fprintf(stderr, "Note: -B option is disabled in this version of scp");
+ 			break;
+ 		case 'l':
+-			speed = strtod(optarg, &endp);
++			speed = strtol(optarg, &endp, 10);
+ 			if (speed <= 0 || *endp != '\0')
+ 				usage();
+ 			limit_rate = speed * 1024;
+@@ -1064,7 +1064,7 @@ bwlimit(int amount)
+ 		return;
+ 
+ 	lamt *= 8;
+-	waitlen = (double)1000000L * lamt / limit_rate;
++	waitlen = (uint64_t)1000000L * lamt / limit_rate;
+ 
+ 	bwstart.tv_sec = waitlen / 1000000L;
+ 	bwstart.tv_usec = waitlen % 1000000L;
+diff --git a/src/sshpty.c b/src/sshpty.c
+index 9f12d67..41fb4f0 100644
+--- a/src/sshpty.c
++++ b/src/sshpty.c
+@@ -138,6 +138,30 @@ pty_allocate(int *ptyfd, int *ttyfd, char *namebuf, int namebuflen)
+ 	 * Push the appropriate streams modules, as described in Solaris pts(7).
+ 	 * HP-UX pts(7) doesn't have ttcompat module.
+ 	 */
++#if ASV_SVR40_PTY
++	/* On SVR4.0 a session leader that pushes ldterm onto a terminal makes it
++	 * its controlling tty, O_NOCTTY or not, and the server is one (it calls
++	 * setsid); the shell's own setsid and open then cannot take it (ENXIO
++	 * on /dev/tty). So a child, which leads no session, does the pushes:
++	 * the modules stay, as this process keeps the slave open. */
++	{
++		pid_t pushpid = fork();
++		int pushst = 0;
++		if (pushpid == 0) {
++			int bad = 0;
++			if (ioctl(*ttyfd, I_PUSH, "ptem") < 0) bad |= 1;
++			if (ioctl(*ttyfd, I_PUSH, "ldterm") < 0) bad |= 2;
++			if (ioctl(*ttyfd, I_PUSH, "ttcompat") < 0) bad |= 4;
++			_exit(bad);
++		}
++		if (pushpid < 0 || waitpid(pushpid, &pushst, 0) < 0
++				|| !WIFEXITED(pushst) || WEXITSTATUS(pushst) != 0) {
++			dropbear_log(LOG_WARNING, "pushing ptem/ldterm/ttcompat failed (%d)",
++				pushpid < 0 ? -1 : pushst);
++		}
++	}
++	return 1;
++#endif
+ 	if (ioctl(*ttyfd, I_PUSH, "ptem") < 0) {
+ 		dropbear_log(LOG_WARNING,
+ 				"ioctl I_PUSH ptem: %.100s", strerror(errno));
+diff --git a/src/svr-chansession.c b/src/svr-chansession.c
+index a2ea1fc..6b13d8e 100644
+--- a/src/svr-chansession.c
++++ b/src/svr-chansession.c
+@@ -489,7 +489,22 @@ static int sessionwinchange(const struct ChanSess *chansess) {
+ 	termw = buf_getint(ses.payload);
+ 	termh = buf_getint(ses.payload);
+ 	
++#if ASV_SVR40_PTY
++	/* SVR4.0's pty master takes no window ioctls; the slave does (ptem
++	 * then signals the foreground group). The parent closes its slave once
++	 * the shell runs, so open it by name for a resize after that. */
++	if (chansess->slave >= 0) {
++		pty_change_window_size(chansess->slave, termr, termc, termw, termh);
++	} else if (chansess->tty) {
++		int fd = open(chansess->tty, O_RDWR | O_NOCTTY | O_NONBLOCK);
++		if (fd >= 0) {
++			pty_change_window_size(fd, termr, termc, termw, termh);
++			close(fd);
++		}
++	}
++#else
+ 	pty_change_window_size(chansess->master, termr, termc, termw, termh);
++#endif
+ 
+ 	return DROPBEAR_SUCCESS;
+ }
+@@ -507,7 +522,13 @@ static void get_termmodes(const struct ChanSess *chansess) {
+ 	/* Term modes */
+ 	/* We'll ignore errors and continue if we can't set modes.
+ 	 * We're ignoring baud rates since they seem evil */
+-	if (tcgetattr(chansess->master, &termio) == -1) {
++#if ASV_SVR40_PTY
++	/* (the slave: SVR4.0's master takes no termios ioctls) */
++#define TERMIOS_FD chansess->slave
++#else
++#define TERMIOS_FD chansess->master
++#endif
++	if (tcgetattr(TERMIOS_FD, &termio) == -1) {
+ 		return;
+ 	}
+ 
+@@ -579,7 +600,7 @@ static void get_termmodes(const struct ChanSess *chansess) {
+ 				
+ 		}
+ 	}
+-	if (tcsetattr(chansess->master, TCSANOW, &termio) < 0) {
++	if (tcsetattr(TERMIOS_FD, TCSANOW, &termio) < 0) {
+ 		dropbear_log(LOG_INFO, "Error setting terminal attributes");
+ 	}
+ 	TRACE(("leave get_termmodes"))

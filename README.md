@@ -76,3 +76,16 @@ fine there) would cut most of what is left.
 The 68030's `mulu` takes longer when an operand's low bit is set
 (crypt68k's measurement), so any signing on this CPU leaks a little
 timing; that applies to the host key's Ed25519 signatures as well.
+
+## Licence
+
+Dropbear is Matt Johnston's, with parts from others; its licence and
+credits are in LICENSE.dropbear (MIT-style). dropbear-asv.patch changes
+Dropbear's own files and falls under the same terms, as do the build
+scripts and asv/localoptions.h. asv/compat.[ch] and asv/fnmatch.h are
+MIT-style too.
+
+asv/snprintf.c is Manx's (GPL version 2), and build.sh links Manx's
+resolver and SVR4 runtime objects into the programs, so the built
+binaries are covered by the GPL version 2 as well. asv/c68k_glue.c
+includes crypt68k (MIT).

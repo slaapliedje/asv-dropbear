@@ -44,25 +44,35 @@ toolchain wrappers, runtime and resolver, and AMIX's sysroot
   termios or window ioctls, so the client's modes and window size go
   through the slave (reopened by name for a later resize).
 - **crypt68k** (`ASV_C68K`, `asv/c68k_glue.c`, from Manx's
-  `third_party/crypt68k`): X25519 is crypt68k's, and Ed25519's field
-  multiplications use its 68030 `mulu.l` code instead of TweetNaCl's 256
-  64-bit products through libgcc.
+  `third_party/crypt68k`): X25519 is crypt68k's, on its 68030 `mulu.l`
+  field code instead of TweetNaCl's 256 64-bit products through libgcc.
+- **Ed25519 on the same field** (`asv/c68k_ed25519.c`): the base point's
+  multiples (signing, making a key, X25519's public value) come from a
+  table of 32 x 8 points in 64 additions, entries picked by masks, no
+  branch on the scalar; verifying is one pass of 253 doublings over both
+  scalars in sliding-window form (variable time: its inputs are public).
+  Formulas and table layout are SUPERCOP ref10's (public domain); the
+  tables are made by `tools/gen_ed25519_tables.py` from the curve's
+  definition. TweetNaCl's hashing and its arithmetic mod the group order
+  stay.
 - **snprintf with `ll`** (`asv/snprintf.c`, Manx's with `ll` added): scp's
   file header is `C%04o %lld %s`, and without `ll` the source side
   crashed.
 
-## Speed (Hatari, 32 MHz 68030, guest clock)
+## Speed
 
-| | TweetNaCl alone | with crypt68k |
+A login with an Ed25519 key, connect to authenticated:
+
+| | Hatari, guest clock | a real TT030 (32 MHz) |
 |---|---|---|
-| one Ed25519 scalar multiplication (`dropbearkey -t ed25519`) | 23.8 s | 8.0 s |
-| a login with an Ed25519 key, connect to authenticated | ~93 s | ~25 s |
+| TweetNaCl alone | ~93 s | |
+| crypt68k's field under TweetNaCl's points | ~25 s | 11.5 s |
+| with `asv/c68k_ed25519.c` | | 2.9 s |
 
-Of the 25 s: X25519 about 2.4 s, the host key's signature about 8 s,
-checking the client's key about 16 s (two scalar multiplications).
-TweetNaCl's point arithmetic is a plain 256-step ladder; a fixed-base
-table for signing and a windowed double-scalar check (variable time is
-fine there) would cut most of what is left.
+On the TT the 11.5 s were 4.4 s of key exchange (two X25519 and the host
+key's signature) and about 6 s checking the client's key; they are now
+about 1.4 s and under 1 s. What is left of the key exchange is mostly
+the one X25519 with the client's value, 255 ladder steps.
 
 ## Not working yet
 

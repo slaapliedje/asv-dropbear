@@ -1,8 +1,9 @@
 /*
  * c68k_glue.c - crypt68k's 68030 field arithmetic under Dropbear's
  * curve25519.c (TweetNaCl). With ASV_C68K, X25519 is crypt68k's whole
- * (c68k_x25519), and Ed25519 keeps TweetNaCl's point formulas but does its
- * field multiplications and squarings here: TweetNaCl's numbers are 16
+ * (c68k_x25519), and Ed25519's scalar multiplications are
+ * c68k_ed25519.c's (at the end).  What is left of TweetNaCl's point code
+ * does its field multiplications and squarings here: TweetNaCl's numbers are 16
  * limbs of 16 bits in 64-bit integers, multiplied as 256 64-bit products
  * through libgcc; crypt68k's are 8 words of 32 bits, multiplied with the
  * 68030's own 32x32 -> 64 mulu.l.
@@ -69,3 +70,5 @@ void c68k_gf_sqr(i64 *o, const i64 *a)
 	fe_sqr(r, x);
 	to_gf(o, r);
 }
+
+#include "c68k_ed25519.c"	/* Ed25519 on the same field */

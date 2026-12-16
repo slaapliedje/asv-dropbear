@@ -12,10 +12,10 @@ index 8f178ee..4149fc4 100644
  
  # multi-binary compilation.
 diff --git a/src/curve25519.c b/src/curve25519.c
-index df9ca6b..0309703 100644
+index df9ca6b..c9393c9 100644
 --- a/src/curve25519.c
 +++ b/src/curve25519.c
-@@ -167,6 +167,21 @@ sv Z(gf o,const gf a,const gf b)
+@@ -167,6 +167,25 @@ sv Z(gf o,const gf a,const gf b)
    FOR(i,16) o[i]=a[i]-b[i];
  }
  
@@ -24,6 +24,10 @@ index df9ca6b..0309703 100644
 +void c68k_gf_mul(i64 *o, const i64 *a, const i64 *b);
 +void c68k_gf_sqr(i64 *o, const i64 *a);
 +void c68k_x25519(u8 *out, const u8 *scalar, const u8 *u);
++/* ... and its Ed25519 group arithmetic (asv/c68k_ed25519.c) */
++void c68k_x25519_base_fast(u8 *out, const u8 *scalar);
++void c68k_ed25519_base(u8 *out, const u8 *s);
++int c68k_ed25519_double(u8 *out, const u8 *pk, const u8 *h, const u8 *s);
 +sv M(gf o,const gf a,const gf b)
 +{
 +  c68k_gf_mul(o,a,b);
@@ -37,7 +41,7 @@ index df9ca6b..0309703 100644
  sv M(gf o,const gf a,const gf b)
  {
    i64 i,j,t[31];
-@@ -182,6 +197,7 @@ sv S(gf o,const gf a)
+@@ -182,6 +201,7 @@ sv S(gf o,const gf a)
  {
    M(o,a,a);
  }
@@ -45,7 +49,7 @@ index df9ca6b..0309703 100644
  
  sv inv25519(gf o,const gf i)
  {
-@@ -215,6 +231,14 @@ void dropbear_curve25519_scalarmult(u8 *q,const u8 *n,const u8 *p)
+@@ -215,6 +235,18 @@ void dropbear_curve25519_scalarmult(u8 *q,const u8 *n,const u8 *p)
    u8 z[32];
    i64 x[80],r,i;
    gf a,b,c,d,e,f;
@@ -53,13 +57,72 @@ index df9ca6b..0309703 100644
 +  /* crypt68k's X25519: RFC 7748 like TweetNaCl's (clamps the scalar,
 +   * ignores u's top bit), with no branch or address on the secret */
 +  if (1) {
-+    c68k_x25519(q,n,p);
++    /* the base point (u = 9): our own public value, from a table */
++    r = p[0] ^ 9;
++    for (i = 1; i < 32; i++) r |= p[i];
++    if (r == 0) c68k_x25519_base_fast(q,n);
++    else c68k_x25519(q,n,p);
 +    return;
 +  }
 +#endif
    FOR(i,31) z[i]=n[i];
    z[31]=(n[31]&127)|64;
    z[0]&=248;
+@@ -351,8 +383,13 @@ void dropbear_ed25519_make_key(u8 *pk,u8 *sk)
+   d[31] &= 127;
+   d[31] |= 64;
+ 
++#if ASV_C68K
++  (void)p;
++  c68k_ed25519_base(pk,d);
++#else
+   scalarbase(p,d);
+   pack(pk,p);
++#endif
+ }
+ 
+ static const u64 L[32] = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10};
+@@ -411,8 +448,13 @@ void dropbear_ed25519_sign(const u8 *m,u32 mlen,u8 *s,u32 *slen,const u8 *sk, co
+   sha512_process(&hs,m,mlen);
+   sha512_done(&hs,r);
+   reduce(r);
++#if ASV_C68K
++  (void)p;
++  c68k_ed25519_base(s,r);
++#else
+   scalarbase(p,r);
+   pack(s,p);
++#endif
+ 
+   sha512_init(&hs);
+   sha512_process(&hs,s,32);
+@@ -514,6 +556,18 @@ int dropbear_ed25519_verify(const u8 *m,u32 mlen,const u8 *s,u32 slen,const u8 *
+     return -1;
+   }
+ 
++#if ASV_C68K
++  /* h (-A) + s B in one pass (asv/c68k_ed25519.c); -1 if pk is no point */
++  (void)p; (void)q;
++  sha512_init(&hs);
++  sha512_process(&hs,s,32);
++  sha512_process(&hs,pk,32);
++  sha512_process(&hs,m,mlen);
++  sha512_done(&hs,h);
++
++  reduce(h);
++  if (c68k_ed25519_double(t,pk,h,s + 32)) return -1;
++#else
+   if (unpackneg(q,pk)) return -1;
+ 
+   sha512_init(&hs);
+@@ -528,6 +582,7 @@ int dropbear_ed25519_verify(const u8 *m,u32 mlen,const u8 *s,u32 slen,const u8 *
+   scalarbase(q,s + 32);
+   add(p,q);
+   pack(t,p);
++#endif
+ 
+   if (crypto_verify_32(s, t))
+     return -1;
 diff --git a/src/scp.c b/src/scp.c
 index d550566..43b052e 100644
 --- a/src/scp.c

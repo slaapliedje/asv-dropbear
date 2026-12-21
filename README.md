@@ -20,12 +20,16 @@ toolchain wrappers, runtime and resolver, and AMIX's sysroot
   2048-bit DH group and the NIST curves would take far longer. Current
   OpenSSH clients fall back to curve25519 by themselves.
 - **No /dev/urandom on ASV.** `DROPBEAR_URANDOM_DEV` is
-  `/etc/dropbear/random-seed`: Dropbear reads 32 bytes from it at start
+  `/etc/opt/dropbear/random-seed`: Dropbear reads 32 bytes from it at start
   and writes fresh output back (dbrandom.c's `write_urandom`), so each
   connection carries the pool forward. The host key, the pid and the
   clock are mixed in as well. The first seed is made on the PC for each
   image (never share one between machines). A kernel random device in
   sp1 would be better.
+- **Where it lives** (the System V ABI's places for an add-on package):
+  the programs in `/opt/dropbear/bin`, the host key, seed and pid file in
+  `/etc/opt/dropbear`. A remote command's PATH has `/opt/sp1/bin`, where
+  sp1's patcher links `scp` and `rsync`.
 - **No privilege separation** (SVR4 has no `setresuid`), so no Unix-socket
   or agent forwarding either; TCP forwarding works.
 - **No login records.** AMIX's libc would write its 36-byte `utmp`

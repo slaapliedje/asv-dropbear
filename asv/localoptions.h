@@ -42,7 +42,7 @@
  * write_urandom), so each connection carries the pool forward. The
  * host's private key is mixed in too. dropbear-seed makes the first one.
  */
-#define DROPBEAR_URANDOM_DEV "/etc/dropbear/random-seed"
+#define DROPBEAR_URANDOM_DEV "/etc/opt/dropbear/random-seed"
 
 /* SVR4 has no setresgid/setresuid; run from inetd, as root until login */
 #define DROPBEAR_SVR_DROP_PRIVS 0
@@ -52,10 +52,18 @@
 #define DROPBEAR_SFTPSERVER 0
 #define DROPBEAR_X11FWD 0
 
-#define DROPBEAR_PIDFILE "/etc/dropbear/dropbear.pid"
-#define DROPBEAR_PATH_SSH_PROGRAM "/usr/local/bin/dbclient"
-#define DEFAULT_PATH "/usr/bin:/usr/ccs/bin:/usr/local/bin"
-#define DEFAULT_ROOT_PATH "/sbin:/usr/sbin:/usr/bin:/usr/ccs/bin:/etc:/usr/local/bin"
+/* the System V ABI's places for an add-on package: programs in
+ * /opt/dropbear/bin, what the machine keeps for it in /etc/opt/dropbear.
+ * /opt/sp1/bin, where sp1 links every package's programs, is on the PATH
+ * a command gets (scp, rsync over ssh) */
+#define DSS_PRIV_FILENAME "/etc/opt/dropbear/dropbear_dss_host_key"
+#define RSA_PRIV_FILENAME "/etc/opt/dropbear/dropbear_rsa_host_key"
+#define ECDSA_PRIV_FILENAME "/etc/opt/dropbear/dropbear_ecdsa_host_key"
+#define ED25519_PRIV_FILENAME "/etc/opt/dropbear/dropbear_ed25519_host_key"
+#define DROPBEAR_PIDFILE "/etc/opt/dropbear/dropbear.pid"
+#define DROPBEAR_PATH_SSH_PROGRAM "/opt/dropbear/bin/dbclient"
+#define DEFAULT_PATH "/usr/bin:/usr/ccs/bin:/opt/sp1/bin:/usr/local/bin"
+#define DEFAULT_ROOT_PATH "/sbin:/usr/sbin:/usr/bin:/usr/ccs/bin:/etc:/opt/sp1/bin:/usr/local/bin"
 
 /* forwarding a Unix-domain socket needs the privilege drop above; agent
  * forwarding makes one as the user. TCP forwarding stays. */

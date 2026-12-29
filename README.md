@@ -26,6 +26,12 @@ toolchain wrappers, runtime and resolver, and AMIX's sysroot
   clock are mixed in as well. The first seed is made on the PC for each
   image (never share one between machines). A kernel random device in
   sp1 would be better.
+- **The time zone reaches every session** (svr-chansession.c): `TZ` from
+  `/etc/TIMEZONE`, else from Dropbear's own environment, is set for the
+  shell or command, as OpenSSH hands `TZ` on. Without it only a login
+  shell had the zone (from `/etc/profile`), and `ssh host date` printed
+  GMT. The file comes first because the copy init hands to inetd stops at
+  the `;` of a zone rule.
 - **Where it lives** (the System V ABI's places for an add-on package):
   the programs in `/opt/dropbear/bin`, the host key, seed and pid file in
   `/etc/opt/dropbear`. A remote command's PATH has `/opt/sp1/bin`, where

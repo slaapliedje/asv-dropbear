@@ -190,7 +190,7 @@ index 9f12d67..41fb4f0 100644
  		dropbear_log(LOG_WARNING,
  				"ioctl I_PUSH ptem: %.100s", strerror(errno));
 diff --git a/src/svr-chansession.c b/src/svr-chansession.c
-index a2ea1fc..6b13d8e 100644
+index a2ea1fc..14dd1a2 100644
 --- a/src/svr-chansession.c
 +++ b/src/svr-chansession.c
 @@ -489,7 +489,22 @@ static int sessionwinchange(const struct ChanSess *chansess) {
@@ -240,3 +240,63 @@ index a2ea1fc..6b13d8e 100644
  		dropbear_log(LOG_INFO, "Error setting terminal attributes");
  	}
  	TRACE(("leave get_termmodes"))
+@@ -963,6 +984,7 @@ static void addchildpid(struct ChanSess *chansess, pid_t pid) {
+ /* Clean up, drop to user privileges, set up the environment and execute
+  * the command/shell. This function does not return. */
+ static void execchild(const void *user_data) {
++	char *asv_tz = NULL;
+ 	const struct ChanSess *chansess = user_data;
+ 	char *usershell = NULL;
+ 	char *cp = NULL;
+@@ -982,6 +1004,40 @@ static void execchild(const void *user_data) {
+ 	seedrandom();
+ #endif
+ 
++	/* Atari System V: the time zone outlives the clearing below, as in
++	 * OpenSSH, so that a remote command has it without /etc/profile. From
++	 * /etc/TIMEZONE (the line TZ=...); init's own copy of it, which inetd
++	 * hands us, stops at the ';' of a rule. Else from our environment */
++	{
++		FILE *f = fopen("/etc/TIMEZONE", "r");
++		char l[256];
++		const char *z;
++		while (f != NULL && fgets(l, sizeof(l), f) != NULL) {
++			char *q = l + 3, *e;
++			if (strncmp(l, "TZ=", 3) != 0) {
++				continue;
++			}
++			if (*q == '\'' || *q == '"') {
++				e = strchr(q + 1, *q);
++				q++;
++			} else {
++				e = q + strcspn(q, " \t\n;");
++			}
++			if (e != NULL && e > q) {
++				*e = 0;
++				asv_tz = m_strdup(q);
++			}
++			break;
++		}
++		if (f != NULL) {
++			fclose(f);
++		}
++		z = getenv("TZ");
++		if (asv_tz == NULL && z != NULL && *z) {
++			asv_tz = m_strdup(z);
++		}
++	}
++
+ 	/* clear environment if -e was not set */
+ 	/* if we're debugging using valgrind etc, we need to keep the LD_PRELOAD
+ 	 * etc. This is hazardous, so should only be used for debugging. */
+@@ -1007,6 +1063,10 @@ static void execchild(const void *user_data) {
+ 	addnewvar("LOGNAME", ses.authstate.pw_name);
+ 	addnewvar("HOME", ses.authstate.pw_dir);
+ 	addnewvar("SHELL", get_user_shell());
++	if (asv_tz != NULL) {
++		addnewvar("TZ", asv_tz);
++		m_free(asv_tz);
++	}
+ 	if (getuid() == 0) {
+ 		addnewvar("PATH", DEFAULT_ROOT_PATH);
+ 	} else {
